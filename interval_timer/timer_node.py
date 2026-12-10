@@ -3,7 +3,9 @@
 
 import rclpy
 from rclpy.node import Node
+from rclpy.executors import ExternalShutdownException
 from std_msgs.msg import Int32, String
+from std_srvs.srv import Trigger
 
 
 class IntervalTimerNode(Node):
@@ -16,7 +18,7 @@ class IntervalTimerNode(Node):
         self.declare_parameter('total_sets', 4)
         self.declare_parameter('auto_start', False)
 
-        # パラメータ取得、異常値の補正
+        # パラメータ取得
         self.work_sec = self._get_positive_int('work_sec', 1500, allow_zero=False)
         self.rest_sec = self._get_positive_int('rest_sec', 300, allow_zero=True)
         self.total_sets = self._get_positive_int('total_sets', 4, allow_zero=True)
@@ -24,15 +26,22 @@ class IntervalTimerNode(Node):
 
         # 状態変数
         self.phase = 'WORK' if auto_start else 'IDLE'
+        self.paused_phase = None
         self.remaining_sec = self.work_sec if auto_start else 0
         self.current_set = 1
 
-        # パブリッシャー
+        # パブリッシャ
         self.phase_pub = self.create_publisher(String, '/timer/phase', 10)
         self.rem_pub = self.create_publisher(Int32, '/timer/remaining_sec', 10)
         self.set_pub = self.create_publisher(Int32, '/timer/current_set', 10)
 
-        # 1秒周期のタイマー
+        # サービス
+        self.create_service(Trigger, '/timer/start', self._handle_start)
+        self.create_service(Trigger, '/timer/pause', self._handle_pause)
+        self.create_service(Trigger, '/timer/skip', self._handle_skip)
+        self.create_service(Trigger, '/timer/reset', self._handle_reset)
+
+        # 1秒周期タイマー
         self.timer = self.create_timer(1.0, self._on_timer)
         self.get_logger().info(
             f'IntervalTimerNode started (work={self.work_sec}s, '
@@ -87,13 +96,61 @@ class IntervalTimerNode(Node):
             else:
                 self._advance_phase()
 
+    def _handle_start(self, request, response):
+        if self.phase in ('IDLE', 'FINISHED'):
+            self.current_set = 1
+            self.phase = 'WORK'
+            self.paused_phase = None
+            self.remaining_sec = self.work_sec
+            response.success = True
+            response.message = 'Timer started.'
+        elif self.phase == 'PAUSED' and self.paused_phase is not None:
+            self.phase = self.paused_phase
+            self.paused_phase = None
+            response.success = True
+            response.message = f'Timer resumed ({self.phase}).'
+        else:
+            response.success = False
+            response.message = 'Timer is already running.'
+        return response
+
+    def _handle_pause(self, request, response):
+        if self.phase in ('WORK', 'REST'):
+            self.paused_phase = self.phase
+            self.phase = 'PAUSED'
+            response.success = True
+            response.message = 'Timer paused.'
+        else:
+            response.success = False
+            response.message = f'Cannot pause in phase: {self.phase}.'
+        return response
+
+    def _handle_skip(self, request, response):
+        if self.phase in ('WORK', 'REST'):
+            self._advance_phase()
+            response.success = True
+            response.message = f'Skipped to {self.phase}.'
+        else:
+            response.success = False
+            response.message = f'Cannot skip in phase: {self.phase}.'
+        return response
+
+    def _handle_reset(self, request, response):
+        self.phase = 'IDLE'
+        self.paused_phase = None
+        self.remaining_sec = 0
+        self.current_set = 1
+        response.success = True
+        response.message = 'Timer reset.'
+        return response
+
 
 def main(args=None):
     rclpy.init(args=args)
     node = IntervalTimerNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
