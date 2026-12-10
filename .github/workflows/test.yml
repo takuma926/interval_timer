@@ -30,4 +30,3 @@ jobs:
       - name: Run test script
         run: |
           bash ~/ros2_ws/src/interval_timer/test/test.bash ~
-EOF
