@@ -1,4 +1,3 @@
-cat << 'EOF' > .github/workflows/test.yml
 # SPDX-FileCopyrightText: 2026 Takuma Suzuki
 # SPDX-License-Identifier: BSD-3-Clause
 
