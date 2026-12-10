@@ -126,6 +126,12 @@ std_srvs.srv.Trigger_Response(success=True, message='Timer reset.')
 |total_sets|int|4|総セット数。0 以上の整数（0 で無制限）|
 |auto_start|bool|false|true の場合、起動と同時にカウントダウンを開始|
 
+### 動作の補足
+
+- `work_sec` や `rest_sec` に不正な値（0 以下の値や負数など）を指定した場合は、警告ログを出力してデフォルト値で動作します。
+- `total_sets` を `0` に設定すると、`/timer/reset` を呼ぶまで無制限に繰り返します。
+- 稼働中（`WORK` または `REST`）に `/timer/start` を呼んでも無視され、カウントダウンは継続します。
+
 ## テスト
 
 自動テストスクリプトで、ノード起動から各サービス・トピックの状態遷移を検証できます。
